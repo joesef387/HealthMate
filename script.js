@@ -31,6 +31,7 @@
 
   let meds = [];
   let activity = [];
+  let backendReminders = [];
 
   const fired = new Set();
   const pendingDoses = new Set();
@@ -234,11 +235,15 @@
 
     const results = await Promise.all([
       api.listMeds(),
-      api.listActivity(dk(from), dk(today))
+      api.listActivity(dk(from), dk(today)),
+      api.listReminders
+        ? api.listReminders()
+        : Promise.resolve([])
     ]);
 
     meds = Array.isArray(results[0]) ? results[0] : [];
     activity = Array.isArray(results[1]) ? results[1] : [];
+    backendReminders = Array.isArray(results[2]) ? results[2] : [];
   }
 
   // =====================================================
@@ -1499,6 +1504,42 @@
 
     const now = new Date();
 
+    if (!api.CONFIG.USE_MOCK && backendReminders.length) {
+      backendReminders.forEach((reminder) => {
+        if (!reminder.reminderTime) return;
+
+        const reminderTime = new Date(reminder.reminderTime);
+        const until = reminderTime - now;
+        const id = "backend-" + reminder.id;
+
+        if (
+          until <= 0 &&
+          until >= -REMINDER_GRACE_MS &&
+          !fired.has(id)
+        ) {
+          fired.add(id);
+
+          notify(
+            "Medication due now",
+            reminder.name +
+              (reminder.dose ? ", " + reminder.dose : "") +
+              " at " +
+              (api.formatDateTime
+                ? api.formatDateTime(reminderTime, {
+                    hour: "2-digit",
+                    minute: "2-digit"
+                  })
+                : reminderTime.toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit"
+                  })),
+            reminder.id
+          );
+        }
+      });
+      return;
+    }
+
     buildDoses().forEach((dose) => {
       if (!dose.remind || dose.s) return;
 
@@ -1654,14 +1695,28 @@
 
     nextList.innerHTML = "";
 
-    const upcoming = buildDoses()
-      .filter(
-        (dose) =>
-          dose.remind &&
-          !dose.s &&
-          at(dose) >= now
-      )
-      .slice(0, 6);
+    const upcoming = !api.CONFIG.USE_MOCK && backendReminders.length
+      ? backendReminders
+          .filter((reminder) => new Date(reminder.reminderTime) >= now)
+          .slice(0, 6)
+          .map((reminder) => ({
+            time: reminder.reminderTime,
+            name: reminder.name,
+            dose: reminder.dose
+          }))
+      : buildDoses()
+          .filter(
+            (dose) =>
+              dose.remind &&
+              !dose.s &&
+              at(dose) >= now
+          )
+          .slice(0, 6)
+          .map((dose) => ({
+            time: new Date(at(dose)),
+            name: dose.name,
+            dose: dose.dose
+          }));
 
     $("rem-empty").hidden =
       upcoming.length > 0;
@@ -1675,13 +1730,21 @@
         '<time></time><div><b></b></div><span class="in"></span>';
 
       item.querySelector("time").textContent =
-        hm(dose);
+        api.formatDateTime
+          ? api.formatDateTime(dose.time, {
+              hour: "2-digit",
+              minute: "2-digit"
+            })
+          : new Date(dose.time).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit"
+            });
 
       item.querySelector("b").textContent =
         dose.name;
 
       item.querySelector(".in").textContent =
-        "in " + span(at(dose) - now);
+        "in " + span(new Date(dose.time) - now);
 
       nextList.appendChild(item);
     });

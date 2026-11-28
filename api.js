@@ -201,6 +201,28 @@
     };
   };
 
+  const reminderFromBackend = (reminder) => {
+    const schedule = reminder.scheduleId && typeof reminder.scheduleId === "object"
+      ? reminder.scheduleId
+      : null;
+    const medication = schedule && schedule.medicationId &&
+      typeof schedule.medicationId === "object"
+      ? schedule.medicationId
+      : null;
+
+    return {
+      id: String(reminder._id || reminder.id || ""),
+      scheduleId: String(schedule ? schedule._id || schedule.id : reminder.scheduleId || ""),
+      reminderTime: reminder.reminderTime || reminder.time || null,
+      name: medication
+        ? medication.medicationName || medication.name || "Medication"
+        : "Medication",
+      dose: medication
+        ? medication.dosageDetails || medication.dose || ""
+        : ""
+    };
+  };
+
   const fetchMedicationSchedules = async (medicationId) => {
     const response = await req(
       "GET",
@@ -328,6 +350,11 @@
         )
       );
       return results.filter((medication) => medication.times.length > 0);
+    },
+    async listReminders() {
+      const response = await req("GET", "/api/reminders/upcoming");
+      const reminders = response.data && response.data.reminders || [];
+      return reminders.map(reminderFromBackend);
     },
     async createMed(medication) {
       const response = await req("POST", "/api/medications", {
@@ -605,6 +632,7 @@
         return wait(null);
       },
       listMeds() { if (!guard()) return fail(401, "Not logged in."); return wait(db.meds.filter((m) => m.uid === uidOf()).map(toMed)); },
+      listReminders() { return wait([]); },
       createMed(m) {
         if (!guard()) return fail(401, "Not logged in.");
         const x = { id: "m" + db.n++, uid: uidOf(), name: m.name, dose: m.dose, times: m.times, remind: m.remind !== false };
